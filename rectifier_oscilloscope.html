@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Rectifier Oscilloscope Simulator</title>
+<style>
+body{font-family:Arial,sans-serif;background:#ececec;margin:20px}
+.panel{background:white;padding:15px;border-radius:10px;margin-bottom:15px}
+canvas{border:1px solid #444}
+.controls{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+label{display:flex;gap:6px;align-items:center}
+button{padding:6px 12px}
+</style>
+</head>
+<body>
+<h1>다이오드 정류 시뮬레이션</h1>
+
+<div class="panel">
+<div class="controls">
+<label>진폭 <input type="range" id="amp" min="1" max="10" value="5"></label>
+<label>주파수 <input type="range" id="freq" min="1" max="5" value="2"></label>
+<label><input type="checkbox" id="cap"> 축전기 연결</label>
+<button id="flip">다이오드 방향 바꾸기</button>
+<span id="dirText">정방향 정류</span>
+</div>
+
+<svg width="760" height="220">
+<circle cx="90" cy="110" r="30" stroke="black" fill="white" stroke-width="3"/>
+<text x="80" y="118" font-size="24">~</text>
+
+<line x1="90" y1="80" x2="90" y2="50" stroke="black" stroke-width="4"/>
+<line x1="90" y1="50" x2="250" y2="50" stroke="black" stroke-width="4"/>
+
+<polygon id="diodeTri" points="250,35 250,65 290,50" fill="limegreen"/>
+<line id="diodeBar" x1="300" y1="35" x2="300" y2="65" stroke="black" stroke-width="5"/>
+
+<line x1="300" y1="50" x2="380" y2="50" stroke="black" stroke-width="4"/>
+
+<rect x="380" y="35" width="60" height="30" fill="white" stroke="black" stroke-width="3"/>
+<text x="405" y="56">R</text>
+
+<line x1="440" y1="50" x2="520" y2="50" stroke="black" stroke-width="4"/>
+
+<g id="capGraphic" visibility="hidden">
+<line x1="480" y1="20" x2="480" y2="80" stroke="blue" stroke-width="4"/>
+<line x1="495" y1="20" x2="495" y2="80" stroke="blue" stroke-width="4"/>
+</g>
+
+<circle id="lamp" cx="560" cy="50" r="22" fill="#333" stroke="black" stroke-width="3"/>
+
+<line x1="560" y1="72" x2="560" y2="170" stroke="black" stroke-width="4"/>
+<line x1="560" y1="170" x2="90" y2="170" stroke="black" stroke-width="4"/>
+<line x1="90" y1="170" x2="90" y2="140" stroke="black" stroke-width="4"/>
+
+<circle id="electron" cx="120" cy="50" r="5" fill="dodgerblue"/>
+</svg>
+<div id="status">다이오드 ON</div>
+</div>
+
+<div class="panel">
+<h3>오실로스코프</h3>
+<canvas id="scope" width="900" height="400"></canvas>
+</div>
+
+<script>
+const scope=document.getElementById("scope");
+const ctx=scope.getContext("2d");
+
+const amp=document.getElementById("amp");
+const freq=document.getElementById("freq");
+const cap=document.getElementById("cap");
+const lamp=document.getElementById("lamp");
+const electron=document.getElementById("electron");
+const status=document.getElementById("status");
+const dirText=document.getElementById("dirText");
+const capGraphic=document.getElementById("capGraphic");
+
+let forward=true;
+let t=0;
+let charge=0;
+let ex=120;
+const input=[];
+const output=[];
+
+document.getElementById("flip").onclick=()=>{
+ forward=!forward;
+ dirText.textContent=forward?"정방향 정류":"역방향 정류";
+ document.getElementById("diodeTri").setAttribute(
+ "points",
+ forward?"250,35 250,65 290,50":"300,35 300,65 260,50");
+ document.getElementById("diodeBar").setAttribute(
+ "x1",forward?300:250);
+ document.getElementById("diodeBar").setAttribute(
+ "x2",forward?300:250);
+};
+
+function drawScope(){
+ ctx.fillStyle="black";
+ ctx.fillRect(0,0,900,400);
+
+ ctx.strokeStyle="#0a4";
+ for(let x=0;x<900;x+=50){
+  ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,400);ctx.stroke();
+ }
+ for(let y=0;y<400;y+=50){
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke();
+ }
+
+ ctx.fillStyle="white";
+ ctx.fillText("입력(노랑)",10,15);
+ ctx.fillText("출력(청록)",10,215);
+
+ ctx.strokeStyle="yellow";
+ ctx.beginPath();
+ input.forEach((v,i)=>{
+   const y=100-v*12;
+   if(i===0) ctx.moveTo(i,y); else ctx.lineTo(i,y);
+ });
+ ctx.stroke();
+
+ ctx.strokeStyle="cyan";
+ ctx.beginPath();
+ output.forEach((v,i)=>{
+   const y=300-v*12;
+   if(i===0) ctx.moveTo(i,y); else ctx.lineTo(i,y);
+ });
+ ctx.stroke();
+}
+
+function loop(){
+ let A=+amp.value;
+ let f=+freq.value;
+
+ let vin=A*Math.sin(t*f);
+ let raw=forward?Math.max(0,vin):Math.min(0,vin);
+
+ if(cap.checked){
+   capGraphic.setAttribute("visibility","visible");
+   if(forward){
+      charge=Math.max(raw,charge*0.992);
+      raw=charge;
+   }else{
+      charge=Math.min(raw,charge*0.992);
+      raw=charge;
+   }
+ }else{
+   capGraphic.setAttribute("visibility","hidden");
+   charge=0;
+ }
+
+ input.push(vin);
+ output.push(raw);
+ if(input.length>900){input.shift();output.shift();}
+
+ let conducting = forward ? vin>0 : vin<0;
+
+ if(conducting){
+   status.textContent="다이오드 ON";
+   let b=Math.min(255,120+Math.abs(raw)*15);
+   lamp.setAttribute("fill",`rgb(${b},${b},0)`);
+   ex+=4;
+   if(ex>560) ex=120;
+ }else{
+   status.textContent="다이오드 OFF";
+   lamp.setAttribute("fill","#333");
+   ex=120;
+ }
+
+ electron.setAttribute("cx",ex);
+
+ drawScope();
+ t+=0.05;
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
